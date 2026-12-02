@@ -4,8 +4,14 @@ import hashlib, hmac, json, os, secrets, time, urllib.request
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-URL = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL") or ""
-TOKEN = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN") or ""
+def _env(*suffixes):
+    for k, v in os.environ.items():
+        if v and any(k.endswith(x) for x in suffixes):
+            return v
+    return ""
+
+URL = _env("REST_API_URL", "REDIS_REST_URL")
+TOKEN = _env("REST_API_TOKEN", "REDIS_REST_TOKEN")
 TOKEN_TTL = 60 * 60 * 24 * 60  # logins last 60 days
 
 def redis(*cmd):
