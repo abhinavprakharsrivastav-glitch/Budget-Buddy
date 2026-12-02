@@ -28,7 +28,8 @@ hp = lambda p, s: hashlib.pbkdf2_hmac("sha256", p.encode(), s, 200000)
 code_hash = lambda email, code: hmac.new(TOKEN.encode(), (email + ":" + code).encode(), "sha256").hexdigest()
 
 def send_mail(to, code):
-    host, user, pw = os.environ.get("SMTP_HOST", "smtp.gmail.com"), os.environ.get("SMTP_USER", ""), os.environ.get("SMTP_PASS", "")
+    host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+    user, pw = os.environ.get("SMTP_USER", "").strip(), os.environ.get("SMTP_PASS", "").strip()
     if not user or not pw:
         raise RuntimeError("smtp not configured")
     m = EmailMessage()
@@ -161,30 +162,12 @@ class handler(BaseHTTPRequestHandler):
         if r == "/forgot":
             # Always answers the same, so nobody can use this to find out which emails have accounts.
             if not EMAIL_RE.match(name): return self.out(400, {"error": "Enter a valid email address"})
-            if self.too_many("fgip:" + ip, 10, 3600): return self.out(429, {"error": "Too many requests. Try again later"})
-            if redis("GET", "user:" + name) and not self.too_many("fgem:" + name, 3, 900):
+            if self.too_many("fgip:" + ip, 10, 3600) or self.too_many("fgem:" + name, 3, 900):
+                return self.out(429, {"error": "Too many code requests. Wait 15 minutes and try again"})
+            if not redis("GET", "user:" + name):
+                print("FORGOT: no account with that email, nothing sent", flush=True)   # only visible in Vercel > Logs
+            else:
                 code = f"{secrets.randbelow(1000000):06d}"
                 try: send_mail(name, code)
                 except Exception as e:
-                    print("SMTP ERROR:", repr(e), flush=True)  # shows up in Vercel > Logs
-                    return self.out(500, {"error": "Could not send the email. Check SMTP_USER and SMTP_PASS in Vercel"})
-                redis("SET", "reset:" + name, code_hash(name, code), "EX", CODE_TTL)
-            return self.out(200, {"ok": True})
-
-        if r == "/reset":
-            code = str(b.get("code", "")).strip()
-            if not EMAIL_RE.match(name) or not re.fullmatch(r"\d{6}", code): return self.out(400, {"error": "Enter the 6-digit code"})
-            if len(pw) < 6: return self.out(400, {"error": "Password must be at least 6 characters"})
-            if self.too_many("rfail:" + name, 5, CODE_TTL):
-                return self.out(429, {"error": "Too many wrong codes. Ask for a new code in a few minutes"})
-            stored, raw = redis("GET", "reset:" + name), redis("GET", "user:" + name)
-            if not stored or not raw or not hmac.compare_digest(stored, code_hash(name, code)):
-                return self.out(400, {"error": "That code is wrong or has expired"})
-            rec = json.loads(raw)
-            salt = os.urandom(16)
-            rec.update(salt=salt.hex(), hash=hp(pw, salt).hex(), v=rec.get("v", 0) + 1)
-            redis("SET", "user:" + name, json.dumps(rec))
-            redis("DEL", "reset:" + name); redis("DEL", "rfail:" + name)
-            return self.issue(name, rec["v"])
-
-        self.out(404, {"error": "Not found"})
+                    print("SMTP
