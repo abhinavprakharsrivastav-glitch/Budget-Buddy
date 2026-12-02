@@ -93,10 +93,11 @@ class handler(BaseHTTPRequestHandler):
     def run(self, method):
         if not URL or not TOKEN:
             return self.out(500, {"error": "Database not connected. Add Upstash Redis in Vercel Storage."})
-        try:
+              try:
             self.dispatch(method)
-        except Exception:
-            self.out(500, {"error": "Server error"})
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            self.out(500, {"error": "Server error: " + type(e).__name__ + " " + str(e)[:100]})
 
     def do_GET(self): self.run("GET")
     def do_PUT(self): self.run("PUT")
