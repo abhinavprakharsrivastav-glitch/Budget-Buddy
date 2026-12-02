@@ -93,11 +93,10 @@ class handler(BaseHTTPRequestHandler):
     def run(self, method):
         if not URL or not TOKEN:
             return self.out(500, {"error": "Database not connected. Add Upstash Redis in Vercel Storage."})
-              try:
+        try:
             self.dispatch(method)
-        except Exception as e:
-            import traceback; traceback.print_exc()
-            self.out(500, {"error": "Server error: " + type(e).__name__ + " " + str(e)[:100]})
+        except Exception:
+            self.out(500, {"error": "Server error"})
 
     def do_GET(self): self.run("GET")
     def do_PUT(self): self.run("PUT")
@@ -171,4 +170,26 @@ class handler(BaseHTTPRequestHandler):
                 code = f"{secrets.randbelow(1000000):06d}"
                 try: send_mail(name, code)
                 except Exception as e:
-                    print("SMTP
+                    print("SMTP ERROR:", repr(e), flush=True)  # shows up in Vercel > Logs
+                    return self.out(500, {"error": "Could not send the email. Check SMTP_USER and SMTP_PASS in Vercel"})
+                redis("SET", "reset:" + name, code_hash(name, code), "EX", CODE_TTL)
+                print("FORGOT: email handed to the mail server", flush=True)
+            return self.out(200, {"ok": True})
+
+        if r == "/reset":
+            code = str(b.get("code", "")).strip()
+            if not EMAIL_RE.match(name) or not re.fullmatch(r"\d{6}", code): return self.out(400, {"error": "Enter the 6-digit code"})
+            if len(pw) < 6: return self.out(400, {"error": "Password must be at least 6 characters"})
+            if self.too_many("rfail:" + name, 5, CODE_TTL):
+                return self.out(429, {"error": "Too many wrong codes. Ask for a new code in a few minutes"})
+            stored, raw = redis("GET", "reset:" + name), redis("GET", "user:" + name)
+            if not stored or not raw or not hmac.compare_digest(stored, code_hash(name, code)):
+                return self.out(400, {"error": "That code is wrong or has expired"})
+            rec = json.loads(raw)
+            salt = os.urandom(16)
+            rec.update(salt=salt.hex(), hash=hp(pw, salt).hex(), v=rec.get("v", 0) + 1)
+            redis("SET", "user:" + name, json.dumps(rec))
+            redis("DEL", "reset:" + name); redis("DEL", "rfail:" + name)
+            return self.issue(name, rec["v"])
+
+        self.out(404, {"error": "Not found"})
