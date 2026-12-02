@@ -129,6 +129,11 @@ class handler(BaseHTTPRequestHandler):
             except (KeyError, TypeError, ValueError): return self.out(400, {"error": "Bad data"})
             return self.out(200, {"forecast": round(f), "method": m})
 
+        if r == "/logout":
+            t = self.headers.get("Authorization", "")[7:]
+            if t: redis("DEL", "tok:" + t)   # the token stops working immediately
+            return self.out(200, {"ok": True})
+
         name = str(b.get("email") or b.get("username") or "").strip().lower()
         pw = str(b.get("password", ""))
         ip = (self.headers.get("X-Forwarded-For") or "?").split(",")[0].strip()
@@ -160,7 +165,9 @@ class handler(BaseHTTPRequestHandler):
             if redis("GET", "user:" + name) and not self.too_many("fgem:" + name, 3, 900):
                 code = f"{secrets.randbelow(1000000):06d}"
                 try: send_mail(name, code)
-                except Exception: return self.out(500, {"error": "Could not send the email. Email is not set up on the server yet"})
+                except Exception as e:
+                    print("SMTP ERROR:", repr(e), flush=True)  # shows up in Vercel > Logs
+                    return self.out(500, {"error": "Could not send the email. Check SMTP_USER and SMTP_PASS in Vercel"})
                 redis("SET", "reset:" + name, code_hash(name, code), "EX", CODE_TTL)
             return self.out(200, {"ok": True})
 
