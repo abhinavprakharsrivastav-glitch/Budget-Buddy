@@ -36,7 +36,7 @@ def send_mail(to, code):
     m["Subject"], m["From"], m["To"] = "Your Budget Buddy reset code", os.environ.get("SMTP_FROM") or user, to
     m.set_content(f"Your Budget Buddy password reset code is {code}\n\nIt works for 10 minutes. "
                   "If you did not ask for this, you can ignore this email; your password has not changed.")
-    with smtplib.SMTP(host, int(os.environ.get("SMTP_PORT", "587")), timeout=8) as s:
+    with smtplib.SMTP(host, int(os.environ.get("SMTP_PORT", "587")), timeout=6) as s:
         s.starttls(); s.login(user, pw.replace(" ", "")); s.send_message(m)
 
 def forecast(hist, cur, day, dim):
@@ -168,11 +168,15 @@ class handler(BaseHTTPRequestHandler):
                 print("FORGOT: no account with that email, nothing sent", flush=True)   # only visible in Vercel > Logs
             else:
                 code = f"{secrets.randbelow(1000000):06d}"
+                # Save the code first: if the function is cut off while the mail is being sent,
+                # the code in the email must still be valid.
+                redis("SET", "reset:" + name, code_hash(name, code), "EX", CODE_TTL)
+                redis("DEL", "rfail:" + name)
                 try: send_mail(name, code)
                 except Exception as e:
                     print("SMTP ERROR:", repr(e), flush=True)  # shows up in Vercel > Logs
+                    redis("DEL", "reset:" + name)
                     return self.out(500, {"error": "Could not send the email. Check SMTP_USER and SMTP_PASS in Vercel"})
-                redis("SET", "reset:" + name, code_hash(name, code), "EX", CODE_TTL)
                 print("FORGOT: email handed to the mail server", flush=True)
             return self.out(200, {"ok": True})
 
@@ -180,10 +184,11 @@ class handler(BaseHTTPRequestHandler):
             code = str(b.get("code", "")).strip()
             if not EMAIL_RE.match(name) or not re.fullmatch(r"\d{6}", code): return self.out(400, {"error": "Enter the 6-digit code"})
             if len(pw) < 6: return self.out(400, {"error": "Password must be at least 6 characters"})
-            if self.too_many("rfail:" + name, 5, CODE_TTL):
+            if int(redis("GET", "rfail:" + name) or 0) >= 5:
                 return self.out(429, {"error": "Too many wrong codes. Ask for a new code in a few minutes"})
             stored, raw = redis("GET", "reset:" + name), redis("GET", "user:" + name)
             if not stored or not raw or not hmac.compare_digest(stored, code_hash(name, code)):
+                self.too_many("rfail:" + name, 10**9, CODE_TTL)   # count only wrong tries
                 return self.out(400, {"error": "That code is wrong or has expired"})
             rec = json.loads(raw)
             salt = os.urandom(16)
