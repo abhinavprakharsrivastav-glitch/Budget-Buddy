@@ -302,6 +302,7 @@ const srvUrl=()=>{const e=$("#srv");auth.url=(e?e.value:auth.url||"").trim().rep
 async function login(mode){srvUrl();const email=$("#usr").value.trim().toLowerCase();try{const j=await call("/api/"+mode,"POST",{email,password:$("#pwd").value});auth.token=j.token;auth.user=email;saveAuth();await syncNow();toast("Signed in and synced");render()}catch(e){netErr(e)}}
 async function fpAsk(email){srvUrl();try{await call("/api/forgot","POST",{email});fpEmail=email;fp=2;saveAuth();toast("Code sent. Check your email");render()}catch(e){netErr(e)}}
 async function fpDone(){srvUrl();try{const j=await call("/api/reset","POST",{email:fpEmail,code:$("#fpCode").value.trim(),password:$("#fpPw").value});auth.token=j.token;auth.user=fpEmail;saveAuth();fp=0;await syncNow();toast("Password changed. You are signed in");render()}catch(e){netErr(e)}}
+async function logout(){const t=auth.token;if(t)try{await call("/api/logout","POST",{})}catch(e){}auth={url:auth.url};fp=0;saveAuth();render();toast("Logged out")}
 function bindAuth(){const on=(s,f)=>{const e=$(s);if(e)e.onclick=f};on("#inBtn",()=>login("login"));on("#regBtn",()=>login("register"));on("#fgBtn",()=>{fpEmail=($("#usr")||{value:""}).value.trim();fp=1;render()});on("#fpBack",()=>{fp=0;render()});on("#fpSend",()=>{const e=$("#usr").value.trim().toLowerCase();if(!e)return toast("Enter your email");fpAsk(e)});on("#fpResend",()=>fpAsk(fpEmail));on("#fpSet",fpDone)}
 function recur(){if(demo||!state)return;const t=now(),mk=iso(t).slice(0,7),dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();let n=0;state.rec.forEach(r=>{if(r.last!==mk&&t.getDate()>=r.day){state.expenses.push({id:"rec"+Date.now()+Math.random(),note:r.note,amt:r.amt,cat:r.cat,type:"need",date:mk+"-"+pad(Math.min(r.day,dim)),auto:1});r.last=mk;n++}});if(n){save();toast(n+" recurring expense(s) added")}}
 function del(){document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{state.expenses=state.expenses.filter(e=>String(e.id)!==b.dataset.del);save();render();toast("Expense deleted")})}
@@ -329,10 +330,10 @@ on("#sAdd",()=>{const t=+$("#sT").value,n=Math.max(1,Math.floor(+$("#sN").value|
 on("#nsBtn",()=>{const d=$("#nsD").value;if(!d||d<c.today)return toast("Pick today or a later date");state.ns={date:d};save();render()});
 bindAuth();
 on("#syncBtn",()=>syncNow().then(()=>toast("Synced")).catch(e=>toast(e.message)));
-on("#outBtn",()=>{auth={url:auth.url};fp=0;saveAuth();render()});
+on("#outBtn",logout);
 }
 setInterval(()=>{if(!state||demo||!state.rem.on||typeof Notification==="undefined"||Notification.permission!=="granted")return;const t=new Date(),d=iso(t);if(pad(t.getHours())+":"+pad(t.getMinutes())>=state.rem.time&&state.remDay!==d){state.remDay=d;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}if(!state.expenses.some(e=>e.date===d))new Notification("Budget Buddy",{body:"Have you logged today's spending?"})}},30000);
-$("#outTop").onclick=()=>{auth={url:auth.url};fp=0;saveAuth();render();toast("Logged out")};
+$("#outTop").onclick=logout;
 $("#themeBtn").onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;r.dataset.theme=d?"light":"dark"};
 $("#editBtn").onclick=()=>{editing=true;render()};
 $("#resetBtn").onclick=()=>{
