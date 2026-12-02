@@ -75,7 +75,7 @@ textarea{background:var(--bg);border:1px solid var(--line);border-radius:12px;co
 <div class="wrap">
 <header>
 <div class="logo"><span class="coin">₹</span>Budget Buddy</div>
-<div class="row"><button id="themeBtn">Light / Dark</button><button id="editBtn">Edit budget</button><button id="resetBtn">Reset</button></div>
+<div class="row"><button id="themeBtn">Light / Dark</button><button id="editBtn">Edit budget</button><button id="resetBtn">Reset</button><button id="outTop" style="display:none">Log out</button></div>
 </header>
 <main id="app"></main>
 </div>
@@ -231,7 +231,7 @@ more:`<div class="grid"><div class="stack"><div class="card stack"><h2>Recurring
 };
 }
 
-function render(){
+function render(){const ot=$("#outTop");if(ot)ot.style.display=auth.token?"":"none";
 $("#editBtn").hidden=$("#resetBtn").hidden=!state||editing;
 $("#resetBtn").textContent=demo?"Exit sample":"Reset";
 if(!state||editing)return setup();
@@ -332,6 +332,7 @@ on("#syncBtn",()=>syncNow().then(()=>toast("Synced")).catch(e=>toast(e.message))
 on("#outBtn",()=>{auth={url:auth.url};fp=0;saveAuth();render()});
 }
 setInterval(()=>{if(!state||demo||!state.rem.on||typeof Notification==="undefined"||Notification.permission!=="granted")return;const t=new Date(),d=iso(t);if(pad(t.getHours())+":"+pad(t.getMinutes())>=state.rem.time&&state.remDay!==d){state.remDay=d;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}if(!state.expenses.some(e=>e.date===d))new Notification("Budget Buddy",{body:"Have you logged today's spending?"})}},30000);
+$("#outTop").onclick=()=>{auth={url:auth.url};fp=0;saveAuth();render();toast("Logged out")};
 $("#themeBtn").onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;r.dataset.theme=d?"light":"dark"};
 $("#editBtn").onclick=()=>{editing=true;render()};
 $("#resetBtn").onclick=()=>{
