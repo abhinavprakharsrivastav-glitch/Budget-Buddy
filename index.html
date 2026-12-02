@@ -165,7 +165,7 @@ state=fix({...(state||{}),profile,expenses:state?.expenses||[],jar:state?.jar||0
 editing=false;save();render();if(fresh)rain();
 };
 if($("#demoBtn"))$("#demoBtn").onclick=startDemo;
-if($("#inBtn")){$("#inBtn").onclick=()=>login("login");$("#regBtn").onclick=()=>login("register")}
+bindAuth();
 if($("#cancelBtn"))$("#cancelBtn").onclick=()=>{editing=false;render()};
 }
 
@@ -227,7 +227,7 @@ friends:(()=>{const lent=sum(state.debts.filter(d=>d.dir==="lent")),owe=sum(stat
 <div class="card stack"><h2>Bill splitter</h2><div class="two"><label>Bill total (₹)<input id="sT" type="number" min="1"></label><label>People, including you<input id="sN" type="number" min="1" value="2"></label></div><div class="tip" id="sO" aria-live="polite">Enter the bill and the number of people.</div><button class="main" id="sAdd">Add my share as an expense</button></div></div>`})(),
 more:`<div class="grid"><div class="stack"><div class="card stack"><h2>Recurring expenses</h2>${state.rec.map((r,i)=>`<div class="item"><div>${info(r.cat)[1]} ${esc(r.note)}<div class="mute">${money(r.amt)} on day ${r.day} of every month</div></div><button class="x" data-rdel="${i}" aria-label="Remove ${esc(r.note)}">×</button></div>`).join("")||'<p class="mute">Rent, recharge and subscriptions are added for you each month.</p>'}<div class="two"><label>Name<input id="rn" maxlength="30"></label><label>Amount (₹)<input id="ra" type="number" min="1"></label></div><div class="two"><label>Category<select id="rc">${catOpts()}</select></label><label>Day of month<input id="rd" type="number" min="1" max="31" value="1"></label></div><button class="main" id="rAdd">Add recurring</button></div>
 <div class="card stack"><h2>Daily reminder</h2><div class="mute">Asks you to log spending if you have not by this time. Browsers only show it while Budget Buddy is open in a tab or app.</div><div class="two"><label>Reminder<select id="remOn"><option value="1" ${state.rem.on?"selected":""}>On</option><option value="0" ${state.rem.on?"":"selected"}>Off</option></select></label><label>Time<input id="remT" type="time" value="${state.rem.time}"></label></div><button class="main" id="remBtn">Save reminder</button></div></div>
-<div class="card stack"><h2>Login and sync</h2>${auth.token?`<p>Signed in as <b>${esc(auth.user||"")}</b>. Changes sync automatically.</p><div class="row"><button class="main" id="syncBtn">Sync now</button><button id="outBtn">Sign out</button></div>`:`<label>Server address (blank if you opened the app from the server)<input id="srv" value="${esc(auth.url||"")}" placeholder="http://192.168.1.5:8000"></label><div class="two"><label>Username<input id="usr" autocomplete="username"></label><label>Password<input id="pwd" type="password" autocomplete="current-password"></label></div><div class="row"><button class="main" id="inBtn">Log in</button><button id="regBtn">Create account</button></div>`}</div></div>`
+<div class="card stack"><h2>Login and sync</h2>${auth.token?`<p>Signed in as <b>${esc(auth.user||"")}</b>. Changes sync automatically.</p><div class="row"><button class="main" id="syncBtn">Sync now</button><button id="outBtn">Sign out</button></div>`:authFields(true)}</div></div>`
 };
 }
 
@@ -280,7 +280,13 @@ navigator.clipboard?navigator.clipboard.writeText(text).then(()=>toast("Copied. 
 bindMore(c);
 }
 
-function loginCard(){return`<div class="card stack" style="margin-top:16px"><h2>Already have an account?</h2><input id="srv" type="hidden" value="${esc(auth.url||"")}"><div class="two"><label>Username<input id="usr" autocomplete="username"></label><label>Password<input id="pwd" type="password" autocomplete="current-password"></label></div><div class="row"><button class="main" id="inBtn">Log in</button><button id="regBtn">Create account</button></div><div class="mute">Log in to load your data on this device.</div></div>`}
+function loginCard(){return`<div class="card stack" style="margin-top:16px"><h2>Already have an account?</h2>${authFields(false)}<div class="mute">Log in to load your data on this device.</div></div>`}
+let fp=0,fpEmail="";
+function authFields(showSrv){
+const srv=`<input id="srv" ${showSrv&&fp===0?"":'type="hidden" '}value="${esc(auth.url||"")}" placeholder="https://your-app.vercel.app">`,srvBox=showSrv&&fp===0?`<label>Server address (leave blank if you opened the app from its own website)${srv}</label>`:srv;
+if(fp===1)return`${srvBox}<p class="mute">Enter your email and we will send you a 6-digit code.</p><label>Email<input id="usr" type="email" autocomplete="email" value="${esc(fpEmail)}"></label><div class="row"><button class="main" id="fpSend">Send code</button><button id="fpBack">Back</button></div>`;
+if(fp===2)return`${srvBox}<p class="mute">If an account exists for <b>${esc(fpEmail)}</b>, a code is on its way. It works for 10 minutes. Check your spam folder too.</p><div class="two"><label>6-digit code<input id="fpCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><label>New password<input id="fpPw" type="password" autocomplete="new-password"></label></div><div class="row"><button class="main" id="fpSet">Set new password</button><button id="fpResend">Resend code</button><button id="fpBack">Back</button></div>`;
+return`${srvBox}<div class="two"><label>Email<input id="usr" type="email" autocomplete="email"></label><label>Password<input id="pwd" type="password" autocomplete="current-password"></label></div><div class="row"><button class="main" id="inBtn">Log in</button><button id="regBtn">Create account</button><button id="fgBtn">Forgot password?</button></div>`}
 function fix(s){if(!s)return null;s.caps=s.caps||{};s.rec=s.rec||[];s.debts=s.debts||[];s.rem=s.rem||{on:false,time:"20:00"};s.jar=s.jar||0;return s}
 const AK="budget-buddy-auth";
 let auth=(()=>{try{return JSON.parse(localStorage.getItem(AK))||{}}catch(e){return{}}})();
@@ -292,7 +298,11 @@ const monthly=()=>{const m={};state.expenses.forEach(e=>{const k=e.date.slice(0,
 async function call(p,m,body){const r=await fetch(api(p),{method:m,headers:{"Content-Type":"application/json",...(auth.token?{Authorization:"Bearer "+auth.token}:{})},body:body&&JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Server error");return j}
 let st;function sync(){if(!auth.token||demo)return;clearTimeout(st);st=setTimeout(()=>call("/api/data","PUT",{data:state}).catch(()=>{}),1200)}
 async function syncNow(){const d=await call("/api/data","GET");if(d.data&&(!state||(d.data.updated||0)>(state.updated||0))){state=fix(d.data);demo=false;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}render()}else if(state&&!demo)await call("/api/data","PUT",{data:state})}
-async function login(mode){auth.url=$("#srv").value.trim().replace(/\/$/,"");try{const j=await call("/api/"+mode,"POST",{username:$("#usr").value.trim(),password:$("#pwd").value});auth.token=j.token;auth.user=$("#usr").value.trim();saveAuth();await syncNow();toast("Signed in and synced");render()}catch(e){toast(e.message==="Failed to fetch"?"Cannot reach the server. Is server.py running?":e.message)}}
+const srvUrl=()=>{const e=$("#srv");auth.url=(e?e.value:auth.url||"").trim().replace(/\/$/,"")},netErr=e=>toast(e.message==="Failed to fetch"?"Cannot reach the server. Check the server address.":e.message);
+async function login(mode){srvUrl();const email=$("#usr").value.trim().toLowerCase();try{const j=await call("/api/"+mode,"POST",{email,password:$("#pwd").value});auth.token=j.token;auth.user=email;saveAuth();await syncNow();toast("Signed in and synced");render()}catch(e){netErr(e)}}
+async function fpAsk(email){srvUrl();try{await call("/api/forgot","POST",{email});fpEmail=email;fp=2;saveAuth();toast("Code sent. Check your email");render()}catch(e){netErr(e)}}
+async function fpDone(){srvUrl();try{const j=await call("/api/reset","POST",{email:fpEmail,code:$("#fpCode").value.trim(),password:$("#fpPw").value});auth.token=j.token;auth.user=fpEmail;saveAuth();fp=0;await syncNow();toast("Password changed. You are signed in");render()}catch(e){netErr(e)}}
+function bindAuth(){const on=(s,f)=>{const e=$(s);if(e)e.onclick=f};on("#inBtn",()=>login("login"));on("#regBtn",()=>login("register"));on("#fgBtn",()=>{fpEmail=($("#usr")||{value:""}).value.trim();fp=1;render()});on("#fpBack",()=>{fp=0;render()});on("#fpSend",()=>{const e=$("#usr").value.trim().toLowerCase();if(!e)return toast("Enter your email");fpAsk(e)});on("#fpResend",()=>fpAsk(fpEmail));on("#fpSet",fpDone)}
 function recur(){if(demo||!state)return;const t=now(),mk=iso(t).slice(0,7),dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();let n=0;state.rec.forEach(r=>{if(r.last!==mk&&t.getDate()>=r.day){state.expenses.push({id:"rec"+Date.now()+Math.random(),note:r.note,amt:r.amt,cat:r.cat,type:"need",date:mk+"-"+pad(Math.min(r.day,dim)),auto:1});r.last=mk;n++}});if(n){save();toast(n+" recurring expense(s) added")}}
 function del(){document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{state.expenses=state.expenses.filter(e=>String(e.id)!==b.dataset.del);save();render();toast("Expense deleted")})}
 function cmp(c){const pk=iso(new Date(c.t.getFullYear(),c.t.getMonth()-1,1)).slice(0,7),pl=state.expenses.filter(e=>e.date.startsWith(pk)&&+e.date.slice(8)<=c.day);if(!pl.length)return'<p class="mute">Nothing logged last month yet, so there is nothing to compare.</p>';const to=sum(pl),d=c.spent-to;return`<div class="tip ${d>0?"bad":"good"}">${d>0?"You have spent "+money(d)+" more":"You have spent "+money(-d)+" less"} than by this date last month (${money(c.spent)} vs ${money(to)}).</div>`+c.cats.map(x=>[x,sum(pl.filter(e=>e.cat===x.name))]).filter(a=>a[0].spent||a[1]).map(([x,p])=>`<div class="item"><span>${x.icon} ${x.name}</span><span class="amt ${x.spent>p?"bad":"good"}">${money(x.spent)} vs ${money(p)} ${x.spent>p?"▲":x.spent<p?"▼":""}</span></div>`).join("")}
@@ -317,9 +327,9 @@ const sp=()=>{const t=+$("#sT").value,n=Math.max(1,Math.floor(+$("#sN").value||1
 ["#sT","#sN"].forEach(s=>{const e=$(s);if(e)e.oninput=sp});
 on("#sAdd",()=>{const t=+$("#sT").value,n=Math.max(1,Math.floor(+$("#sN").value||1));if(!(t>0))return toast("Enter the bill amount");add("Split bill",Math.round(t/n*100)/100,"Food","want",c.today)});
 on("#nsBtn",()=>{const d=$("#nsD").value;if(!d||d<c.today)return toast("Pick today or a later date");state.ns={date:d};save();render()});
-on("#inBtn",()=>login("login"));on("#regBtn",()=>login("register"));
+bindAuth();
 on("#syncBtn",()=>syncNow().then(()=>toast("Synced")).catch(e=>toast(e.message)));
-on("#outBtn",()=>{auth={url:auth.url};saveAuth();render()});
+on("#outBtn",()=>{auth={url:auth.url};fp=0;saveAuth();render()});
 }
 setInterval(()=>{if(!state||demo||!state.rem.on||typeof Notification==="undefined"||Notification.permission!=="granted")return;const t=new Date(),d=iso(t);if(pad(t.getHours())+":"+pad(t.getMinutes())>=state.rem.time&&state.remDay!==d){state.remDay=d;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}if(!state.expenses.some(e=>e.date===d))new Notification("Budget Buddy",{body:"Have you logged today's spending?"})}},30000);
 $("#themeBtn").onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;r.dataset.theme=d?"light":"dark"};
