@@ -69,6 +69,13 @@ nav button{white-space:nowrap}
 @media(max-width:760px){.start,.grid,.hero{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 textarea{background:var(--bg);border:1px solid var(--line);border-radius:12px;color:inherit;padding:8px}
+.heat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.heat div{border-radius:10px;padding:10px 2px;text-align:center;font-size:12px;border:1px solid var(--line)}
+.heat b{display:block;font:800 13px var(--d);font-variant-numeric:tabular-nums}
+.split{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--soft);margin-bottom:6px}
+.split i{display:block;height:100%}
+#printRep{display:none}
+@media print{body{background:#fff!important;color:#000!important}body>*:not(#printRep){display:none!important}#printRep{display:block!important;font:14px/1.5 system-ui,sans-serif;color:#000;padding:24px}#printRep h1{font-size:26px;margin:0 0 4px}#printRep h2{font-size:16px;margin:18px 0 6px}#printRep table{width:100%;border-collapse:collapse}#printRep td,#printRep th{text-align:left;padding:5px 6px;border-bottom:1px solid #ccc}#printRep td:last-child,#printRep th:last-child{text-align:right}}
 </style>
 </head>
 <body>
@@ -80,6 +87,7 @@ textarea{background:var(--bg);border:1px solid var(--line);border-radius:12px;co
 <main id="app"></main>
 </div>
 <div id="toast" role="status"></div>
+<div id="printRep"></div>
 <script>
 const CATS=[["Food","🍜","#f5a623",35],["Travel","🛺","#2fb5d2",15],["Shopping","🛍️","#e8508f",12],["Study","📚","#6c8cff",10],["Fun","🎮","#9d5cf0",10],["Bills & Recharge","📱","#14a57a",8],["Health","💊","#ef6a4c",5],["Other","📦","#8a85a3",5]];
 const QUICK=[["Chai",15,"Food","want"],["Auto fare",30,"Travel","need"],["Lunch",80,"Food","need"],["Snacks",50,"Food","want"],["Recharge",299,"Bills & Recharge","need"],["Photocopy",20,"Study","need"]];
@@ -107,7 +115,7 @@ const spendable=p.income-p.fixed-p.save,spent=sum(list),left=spendable-spent;
 const byDay=Array.from({length:dim},(_,i)=>sum(list.filter(e=>+e.date.slice(8)===i+1)));
 const w=d=>[0,6].includes(new Date(y,m,d).getDay())?1.35:1;
 const wsum=(a,b)=>{let s=0;for(let d=a;d<=b;d++)s+=w(d);return s};
-const before=sum(list.filter(e=>e.date<today)),spentToday=byDay[day-1];
+const auto=sum(list.filter(e=>e.auto)),before=sum(list.filter(e=>e.date<today||e.auto)),spentToday=sum(list.filter(e=>e.date===today&&!e.auto));
 const limit=Math.max(0,spendable-before)*w(day)/wsum(day,dim);
 const after=Math.max(0,spendable-before-Math.max(limit,spentToday));
 const daily=[];
@@ -122,8 +130,8 @@ else{k.status=k.a<=day?"now":"next";k.budget=Math.max(0,pool)*wsum(k.a,k.b)/wsum
 const cats=CATS.map(c=>({name:c[0],icon:c[1],color:c[2],cap:state.caps[c[0]]>0?state.caps[c[0]]:Math.max(0,spendable*c[3]/100),spent:sum(list.filter(e=>e.cat===c[0]))})).sort((a,b)=>b.spent-a.spent);
 const wants=sum(list.filter(e=>e.type==="want"));
 const base=spendable/dim,first=list.length?Math.min(...list.map(e=>+e.date.slice(8))):day;
-let streak=0;for(let d=day-1;d>=first&&byDay[d-1]<=base;d--)streak++;
-const projected=spent/day*dim;
+let streak=0;for(let d=day-1;d>=first&&sum(list.filter(e=>+e.date.slice(8)===d&&!e.auto))<=base;d--)streak++;
+const projected=(spent-auto)/day*dim+auto;
 let score=100;
 if(spent){score-=Math.min(45,Math.max(0,projected/Math.max(1,spendable)-1)*100);score-=Math.min(35,Math.max(0,wants/spent-.25)*70);score-=Math.min(20,cats.filter(c=>c.spent>c.cap).length*7)}
 return{p,t,day,dim,month,today,list,spendable,spent,left,byDay,limit,spentToday,daily,weeks,cats,wants,base,streak,projected,score:Math.max(0,Math.round(score))};
@@ -151,6 +159,7 @@ $("#app").innerHTML=`<section class="start"><div><h1>Know where every <span>rupe
 <label>Want to save (₹)<input id="save" type="number" min="0" value="${p.save}" placeholder="0"></label></div>
 <div class="two"><label>Saving for (optional)<input id="goal" value="${esc(p.goal)}" placeholder="Headphones" maxlength="30"></label>
 <label>Its price (₹)<input id="goalAmt" type="number" min="0" value="${p.goalAmt}"></label></div>
+<label>Reach it by (optional)<input id="goalDate" type="date" value="${p.goalDate||""}"></label>
 <div class="bad" id="err" role="alert"></div>
 <div class="row"><button class="main">${state?"Save changes":"Build my plan"}</button>${state?'<button type="button" id="cancelBtn">Cancel</button>':""}</div>
 <div class="mute">Your data stays in this browser unless you log in to sync (More tab).</div></form></section>`;
@@ -159,7 +168,7 @@ e.preventDefault();
 const n=id=>Math.max(0,+$("#"+id).value||0);
 if(n("income")<=0)return $("#err").textContent="Enter the amount you get each month.";
 if(n("fixed")+n("save")>=n("income"))return $("#err").textContent="Fixed costs plus savings must be less than your monthly amount.";
-const profile={name:$("#name").value.trim(),kind:$("#kind").value,income:n("income"),fixed:n("fixed"),save:n("save"),goal:$("#goal").value.trim(),goalAmt:n("goalAmt")};
+const profile={name:$("#name").value.trim(),kind:$("#kind").value,income:n("income"),fixed:n("fixed"),save:n("save"),goal:$("#goal").value.trim(),goalAmt:n("goalAmt"),goalDate:$("#goalDate").value};
 const fresh=!state;
 state=fix({...(state||{}),profile,expenses:state?.expenses||[],jar:state?.jar||0});
 editing=false;save();render();if(fresh)rain();
@@ -199,7 +208,7 @@ return`<svg class="donut" viewBox="0 0 42 42" role="img" aria-label="Spending by
 const bar=(v,max,color)=>`<div class="bar"><i style="width:${Math.min(100,max?v/max*100:v?100:0)}%;background:${max&&v<=max?color:v?"var(--bad)":color}"></i></div>`;
 
 function history(){
-const q=fq.toLowerCase();return state.expenses.filter(e=>(!q||(e.note+" "+e.cat+" "+e.date).toLowerCase().includes(q))&&(!fc||e.cat===fc)&&(!fd||e.date===fd)).sort((a,b)=>b.date.localeCompare(a.date)).map(e=>`<div class="item"><div>${info(e.cat)[1]} ${esc(e.note)}<span class="tag">${e.type}</span><div class="mute">${e.date.split("-").reverse().join("-")} · ${e.cat}</div></div><div class="row" style="flex-wrap:nowrap"><b>${money(e.amt)}</b><button class="x" data-del="${esc(e.id)}" aria-label="Delete ${esc(e.note)}">×</button></div></div>`).join("")||'<p class="mute">No expenses yet. Add one from the Home tab.</p>';
+const q=fq.toLowerCase();return state.expenses.filter(e=>(!q||(e.note+" "+e.cat+" "+e.date).toLowerCase().includes(q))&&(!fc||e.cat===fc)&&(!fd||e.date===fd)).sort((a,b)=>b.date.localeCompare(a.date)).map(e=>`<div class="item"><div>${info(e.cat)[1]} ${esc(e.note)}<span class="tag">${e.type}</span><div class="mute">${e.date.split("-").reverse().join("-")} · ${e.cat}</div></div><div class="row" style="flex-wrap:nowrap"><b>${money(e.amt)}</b><button class="x" data-del="${esc(e.id)}" aria-label="Delete ${esc(e.note)}">×</button></div></div>`).join("")||`<p class="mute">${fq||fc||fd?"No expenses match your search.":"No expenses yet. Add one from the Home tab."}</p>`;
 }
 
 function views(c){
@@ -216,18 +225,18 @@ home:`<div class="grid"><form id="addForm" class="card stack" novalidate><h2>Add
 <div class="card stack"><h2>Can I buy this?</h2><div class="row" style="flex-wrap:nowrap"><input id="buy" type="number" min="1" placeholder="Price in ₹" aria-label="Price"><button id="buyBtn">Check</button></div><div id="verdict" class="mute">Check a price before you spend it.</div></div></div></div>`,
 insights:`<div class="grid"><div class="card stack"><h2>Where it goes</h2>${donut(c)}<div>${c.cats.map(x=>`<div style="margin-bottom:11px"><div class="row" style="justify-content:space-between"><span><span class="dot" style="background:${x.color}"></span>${x.name}</span><span class="amt ${x.spent>x.cap?"bad":"mute"}">${money(x.spent)} of ${money(x.cap)}</span></div>${bar(x.spent,x.cap,x.color)}</div>`).join("")}</div></div>
 <div class="stack"><div class="card"><h2>Day by day</h2><div class="days">${c.byDay.map((v,i)=>`<i class="${v>c.base?"over":""}" style="height:${Math.max(2,v/max*100)}%" title="Day ${i+1}: ${money(v)}"></i>`).join("")}</div><div class="row mute" style="justify-content:space-between"><span>1</span><span>Red days crossed ${money(c.base)}</span><span>${c.dim}</span></div></div>
-<div class="card"><h2>Needs and wants</h2><div class="item"><span>Needs</span><b>${money(c.spent-c.wants)}</b></div><div class="item"><span>Wants</span><b>${money(c.wants)}</b></div></div>
-<div class="card"><h2>This month vs last month</h2>${cmp(c)}</div><div class="card"><h2>Monthly report card</h2>${report(c)}</div><div class="card"><h2>Next month forecast</h2><div id="pred" class="mute">Working it out...</div></div><div class="card stack"><h2>Category limits</h2><div class="mute">Set your own cap in ₹. Leave blank for the suggested one.</div>${CATS.map(k=>`<label>${k[1]} ${k[0]}<input type="number" min="0" data-cap="${k[0]}" value="${state.caps[k[0]]||""}" placeholder="${Math.round(c.cats.find(y=>y.name===k[0]).cap)}"></label>`).join("")}</div><div class="card"><h2>All advice</h2><div class="stack">${tips(c).map(x=>`<div class="tip">${x}</div>`).join("")}</div></div></div></div>`,
+<div class="card"><h2>Needs and wants</h2>${nw(c)}</div><div class="card"><h2>Which days you overspend</h2>${heat(c)}</div>
+<div class="card"><h2>This month vs last month</h2>${cmp(c)}</div><div class="card"><h2>Monthly report card</h2>${report(c)}${c.spent?'<div class="row" style="margin-top:12px"><button class="main" id="pdfBtn">Download report (PDF)</button></div><div class="mute" style="margin-top:6px">Opens the print window. Choose "Save as PDF".</div>':""}</div><div class="card"><h2>Next month forecast</h2><div id="pred" class="mute">Working it out...</div></div><div class="card stack"><h2>Category limits</h2><div class="mute">Set your own cap in ₹. Leave blank for the suggested one.</div>${CATS.map(k=>`<label>${k[1]} ${k[0]}<input type="number" min="0" data-cap="${k[0]}" value="${state.caps[k[0]]||""}" placeholder="${Math.round(c.cats.find(y=>y.name===k[0]).cap)}"></label>`).join("")}</div><div class="card"><h2>All advice</h2><div class="stack">${tips(c).map(x=>`<div class="tip">${x}</div>`).join("")}</div></div></div></div>`,
 plan:`<div class="grid"><div class="card"><h2>Next ${c.daily.length} days</h2>${c.daily.map(d=>`<div class="item"><div>${d.d===c.day?`Today, ${money(Math.max(0,c.limit-c.spentToday))} still unspent`:d.date.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"short"})}${d.weekend?'<span class="tag">weekend</span>':""}<div class="mute">Food ${money(d.amt*.5)} · Travel ${money(d.amt*.2)} · Rest ${money(d.amt*.3)}</div></div><b>${money(d.amt)}</b></div>`).join("")}<p class="mute">Weekends get 35% more. The plan rebalances after every expense.</p></div>
-<div class="card"><h2>Week by week</h2>${c.weeks.map((k,i)=>`<div style="margin-bottom:15px"><div class="row" style="justify-content:space-between"><span><b>Week ${i+1}</b> <span class="mute">${k.a} to ${k.b}</span>${k.status==="now"?'<span class="tag">now</span>':""}</span><span class="amt">${k.status==="next"?money(k.budget)+" planned":money(k.spent)+" of "+money(k.budget)}</span></div>${bar(k.spent,k.budget,"var(--accent)")}</div>`).join("")}</div></div>`,
-goals:`<div class="grid"><div class="card stack"><h2>${c.p.goal?esc(c.p.goal):"Savings jar"}</h2><div class="big">${money(state.jar)}</div>${c.p.goalAmt?bar(state.jar,Math.max(c.p.goalAmt,state.jar),"var(--good)")+`<div class="mute">${state.jar>=c.p.goalAmt?"Goal reached. Well done!":money(c.p.goalAmt-state.jar)+" to go"}</div>`:'<div class="mute">Set a goal and its price in Edit budget.</div>'}<div class="row" style="flex-wrap:nowrap"><input id="jarAmt" type="number" min="1" placeholder="Amount in ₹" aria-label="Amount to add to jar"><button class="main" id="jarBtn">Drop in jar</button></div><div class="mute">This tracks money you have set aside. It does not change your daily limit.</div></div>
+<div class="card"><h2>Week by week</h2>${c.weeks.map((k,i)=>`<div style="margin-bottom:15px"><div class="row" style="justify-content:space-between"><span><b>Week ${i+1}</b> <span class="mute">${k.a} to ${k.b}</span>${k.status==="now"?'<span class="tag">now</span>':""}</span><span class="amt">${k.status==="next"?money(k.budget)+" planned":money(k.spent)+" of "+money(k.budget)}</span></div>${bar(k.spent,k.budget,"var(--accent)")}</div>`).join("")}</div><div class="card stack">${semCard(c)}</div></div>`,
+goals:`<div class="grid"><div class="card stack"><h2>${c.p.goal?esc(c.p.goal):"Savings jar"}</h2><div class="big">${money(state.jar)}</div>${c.p.goalAmt?bar(state.jar,Math.max(c.p.goalAmt,state.jar),"var(--good)")+`<div class="mute">${state.jar>=c.p.goalAmt?"Goal reached. Well done!":money(c.p.goalAmt-state.jar)+" to go"}</div>`:'<div class="mute">Set a goal and its price in Edit budget.</div>'}${goalEst(c)}<div class="row" style="flex-wrap:nowrap"><input id="jarAmt" type="number" min="1" placeholder="Amount in ₹" aria-label="Amount to add to jar"><button class="main" id="jarBtn">Drop in jar</button></div><div class="mute">This tracks money you have set aside. It does not change your daily limit.</div></div>
 ${challenge(c)}<div class="card"><h2>Badges</h2>${[["First step","Log one expense",state.expenses.length>0],["Three day streak","Stay under the daily average for 3 days",c.streak>=3],["Week warrior","Stay under the daily average for 7 days",c.streak>=7],["Smart spender","Score 80 or more",c.spent>0&&c.score>=80],["Goal getter","Fill your savings jar",c.p.goalAmt>0&&state.jar>=c.p.goalAmt],["No-spend hero","Finish a no-spend day",nsStat(c)==="won"]].map(b=>`<div class="item"><div><b>${b[2]?"🏆":"🔒"} ${b[0]}</b><div class="mute">${b[1]}</div></div><span class="${b[2]?"good":"mute"}">${b[2]?"Earned":"Locked"}</span></div>`).join("")}</div></div>`,
 history:`<div class="card"><div class="row" style="justify-content:space-between"><h2>All expenses</h2><button id="csvBtn">Copy as CSV</button></div><div class="two"><input id="fq" placeholder="Search name, category or date" value="${esc(fq)}" aria-label="Search"><select id="fc" aria-label="Category"><option value="">All categories</option>${CATS.map(x=>`<option ${fc===x[0]?"selected":""}>${x[0]}</option>`).join("")}</select></div><div class="row" style="margin:8px 0"><input id="fd" type="date" value="${fd}" style="width:auto" aria-label="Date"><button id="fClr">Clear</button></div><div id="hist">${history()}</div><textarea id="csvOut" hidden rows="6" style="width:100%" aria-label="CSV data"></textarea></div>`,
 friends:(()=>{const lent=sum(state.debts.filter(d=>d.dir==="lent")),owe=sum(state.debts.filter(d=>d.dir!=="lent"));return`<div class="grid"><div class="card stack"><h2>Lent and borrowed</h2><div class="two"><div class="tip">Friends owe you<strong class="big good" style="font-size:28px;display:block">${money(lent)}</strong></div><div class="tip">You owe<strong class="big bad" style="font-size:28px;display:block">${money(owe)}</strong></div></div>${state.debts.map((d,i)=>`<div class="item"><div>${esc(d.who)}<span class="tag">${d.dir==="lent"?"owes you":"you owe"}</span><div class="mute">${d.date}</div></div><div class="row" style="flex-wrap:nowrap"><b class="${d.dir==="lent"?"good":"bad"}">${money(d.amt)}</b><button data-settle="${i}">Settled</button></div></div>`).join("")||'<p class="mute">Nothing pending.</p>'}<div class="two"><label>Friend<input id="dw" maxlength="30"></label><label>Amount (₹)<input id="da" type="number" min="1"></label></div><label>Which way?<select id="dd"><option value="lent">I lent them</option><option value="borrowed">I borrowed from them</option></select></label><button class="main" id="dAdd">Add</button></div>
 <div class="card stack"><h2>Bill splitter</h2><div class="two"><label>Bill total (₹)<input id="sT" type="number" min="1"></label><label>People, including you<input id="sN" type="number" min="1" value="2"></label></div><div class="tip" id="sO" aria-live="polite">Enter the bill and the number of people.</div><button class="main" id="sAdd">Add my share as an expense</button></div></div>`})(),
 more:`<div class="grid"><div class="stack"><div class="card stack"><h2>Recurring expenses</h2>${state.rec.map((r,i)=>`<div class="item"><div>${info(r.cat)[1]} ${esc(r.note)}<div class="mute">${money(r.amt)} on day ${r.day} of every month</div></div><button class="x" data-rdel="${i}" aria-label="Remove ${esc(r.note)}">×</button></div>`).join("")||'<p class="mute">Rent, recharge and subscriptions are added for you each month.</p>'}<div class="two"><label>Name<input id="rn" maxlength="30"></label><label>Amount (₹)<input id="ra" type="number" min="1"></label></div><div class="two"><label>Category<select id="rc">${catOpts()}</select></label><label>Day of month<input id="rd" type="number" min="1" max="31" value="1"></label></div><button class="main" id="rAdd">Add recurring</button></div>
 <div class="card stack"><h2>Daily reminder</h2><div class="mute">Asks you to log spending if you have not by this time. Browsers only show it while Budget Buddy is open in a tab or app.</div><div class="two"><label>Reminder<select id="remOn"><option value="1" ${state.rem.on?"selected":""}>On</option><option value="0" ${state.rem.on?"":"selected"}>Off</option></select></label><label>Time<input id="remT" type="time" value="${state.rem.time}"></label></div><button class="main" id="remBtn">Save reminder</button></div></div>
-<div class="card stack"><h2>Login and sync</h2>${auth.token?`<p>Signed in as <b>${esc(auth.user||"")}</b>. Changes sync automatically.</p><div class="row"><button class="main" id="syncBtn">Sync now</button><button id="outBtn">Sign out</button></div>`:authFields(true)}</div></div>`
+<div class="stack">${wkCard()}<div class="card stack"><h2>Login and sync</h2>${auth.token?`<p>Signed in as <b>${esc(auth.user||"")}</b>. Changes sync automatically.</p><div class="row"><button class="main" id="syncBtn">Sync now</button><button id="outBtn">Sign out</button></div>`:authFields(true)}</div></div></div>`
 };
 }
 
@@ -241,7 +250,7 @@ $("#app").innerHTML=`${demo?'<p class="tip">You are viewing sample data. Nothing
 <section class="card hero"><div class="jar" role="img" aria-label="${Math.round(pct)}% of spending money left"><div class="liquid" style="height:${pct}%"></div><b>${Math.round(pct)}%</b></div>
 <div><div class="mute">${c.p.name?"Hi "+esc(c.p.name)+". ":""}${todayLeft>=0?"You can safely spend today":"You are over today's limit by"}</div><div class="big ${todayLeft<0||c.left<0?"bad":""}">${money(Math.abs(todayLeft))}</div>
 <div class="mute">${c.left<0?`This month's spending money is exceeded by ${money(-c.left)}.`:`${c.dim-c.day+1} days left in ${c.t.toLocaleDateString("en-IN",{month:"long"})}, counting today`}</div>
-<div class="stats"><div><span class="mute">Left to spend</span><strong>${money(c.left)}</strong></div><div><span class="mute">Spent</span><strong>${money(c.spent)}</strong></div><div><span class="mute">Money score</span><strong>${c.spent?c.score+"/100":"New"}</strong></div><div><span class="mute">Saving streak</span><strong>🔥 ${c.streak}</strong></div></div></div></section>
+<div class="stats"><div><span class="mute">Left to spend</span><strong>${money(c.left)}</strong></div><div><span class="mute">Spent</span><strong>${money(c.spent)}</strong></div><div><span class="mute">Money score</span><strong>${c.spent?c.score+"/100":"New"}</strong></div><div><span class="mute">Saving streak</span><strong>🔥 ${c.streak}</strong></div></div></div></section>${semWarn(c)}
 <nav>${[["home","Home"],["insights","Insights"],["plan","Spending plan"],["goals","Goals"],["history","History"],["friends","Friends"],["more","More"]].map(x=>`<button data-tab="${x[0]}" class="${tab===x[0]?"on":""}">${x[1]}</button>`).join("")}</nav>${views(c)[tab]}`;
 bind(c);
 if(tab==="insights")predict(c);
@@ -287,7 +296,7 @@ const srv=`<input id="srv" ${showSrv&&fp===0?"":'type="hidden" '}value="${esc(au
 if(fp===1)return`${srvBox}<p class="mute">Enter your email and we will send you a 6-digit code.</p><label>Email<input id="usr" type="email" autocomplete="email" value="${esc(fpEmail)}"></label><div class="row"><button class="main" id="fpSend">Send code</button><button id="fpBack">Back</button></div>`;
 if(fp===2)return`${srvBox}<p class="mute">If an account exists for <b>${esc(fpEmail)}</b>, a code is on its way. It works for 10 minutes. Check your spam folder too.</p><div class="two"><label>6-digit code<input id="fpCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><label>New password<input id="fpPw" type="password" autocomplete="new-password"></label></div><div class="row"><button class="main" id="fpSet">Set new password</button><button id="fpResend">Resend code</button><button id="fpBack">Back</button></div>`;
 return`${srvBox}<div class="two"><label>Email<input id="usr" type="email" autocomplete="email"></label><label>Password<input id="pwd" type="password" autocomplete="current-password"></label></div><div class="row"><button class="main" id="inBtn">Log in</button><button id="regBtn">Create account</button><button id="fgBtn">Forgot password?</button></div>`}
-function fix(s){if(!s)return null;s.caps=s.caps||{};s.rec=s.rec||[];s.debts=s.debts||[];s.rem=s.rem||{on:false,time:"20:00"};s.jar=s.jar||0;return s}
+function fix(s){if(!s)return null;s.caps=s.caps||{};s.rec=s.rec||[];s.debts=s.debts||[];s.rem=s.rem||{on:false,time:"20:00"};s.jar=s.jar||0;s.sem=s.sem||null;s.weekly=s.weekly||{on:false};return s}
 const AK="budget-buddy-auth";
 let auth=(()=>{try{return JSON.parse(localStorage.getItem(AK))||{}}catch(e){return{}}})();
 const api=p=>(auth.url||"")+p,saveAuth=()=>{try{localStorage.setItem(AK,JSON.stringify(auth))}catch(e){}};
@@ -314,13 +323,87 @@ function bindAuth(){const on=(s,f)=>{const e=$(s);if(e)e.onclick=f};on("#inBtn",
 document.querySelectorAll("#usr,#pwd,#fpCode,#fpPw").forEach(i=>i.onkeydown=e=>{if(e.key==="Enter"){const b=$("#inBtn")||$("#fpSend")||$("#fpSet");if(b)b.click()}})}
 function recur(){if(demo||!state)return;const t=now(),mk=iso(t).slice(0,7),dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();let n=0;state.rec.forEach(r=>{if(r.last!==mk&&t.getDate()>=r.day){state.expenses.push({id:"rec"+Date.now()+Math.random(),note:r.note,amt:r.amt,cat:r.cat,type:"need",date:mk+"-"+pad(Math.min(r.day,dim)),auto:1});r.last=mk;n++}});if(n){save();toast(n+" recurring expense(s) added")}}
 function del(){document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{state.expenses=state.expenses.filter(e=>String(e.id)!==b.dataset.del);save();render();toast("Expense deleted")})}
-function cmp(c){const pk=iso(new Date(c.t.getFullYear(),c.t.getMonth()-1,1)).slice(0,7),pl=state.expenses.filter(e=>e.date.startsWith(pk)&&+e.date.slice(8)<=c.day);if(!pl.length)return'<p class="mute">Nothing logged last month yet, so there is nothing to compare.</p>';const to=sum(pl),d=c.spent-to;return`<div class="tip ${d>0?"bad":"good"}">${d>0?"You have spent "+money(d)+" more":"You have spent "+money(-d)+" less"} than by this date last month (${money(c.spent)} vs ${money(to)}).</div>`+c.cats.map(x=>[x,sum(pl.filter(e=>e.cat===x.name))]).filter(a=>a[0].spent||a[1]).map(([x,p])=>`<div class="item"><span>${x.icon} ${x.name}</span><span class="amt ${x.spent>p?"bad":"good"}">${money(x.spent)} vs ${money(p)} ${x.spent>p?"▲":x.spent<p?"▼":""}</span></div>`).join("")}
+function cmp(c){const pk=iso(new Date(c.t.getFullYear(),c.t.getMonth()-1,1)).slice(0,7),pl=state.expenses.filter(e=>e.date.startsWith(pk)&&+e.date.slice(8)<=c.day);if(!pl.length)return'<p class="mute">Nothing logged last month yet, so there is nothing to compare.</p>';const to=sum(pl),d=c.spent-to;const mv=c.cats.map(x=>{const q=sum(pl.filter(e=>e.cat===x.name));return{x,q,r:q>0?(x.spent-q)/q:0}}).filter(m=>m.q>0&&Math.abs(m.r)>=.1).sort((a,b)=>Math.abs(b.r)-Math.abs(a.r))[0];return`<div class="tip ${d>0?"bad":"good"}">${d>0?"You have spent "+money(d)+" more":"You have spent "+money(-d)+" less"} than by this date last month (${money(c.spent)} vs ${money(to)}).</div>`+(mv?`<div class="mute" style="margin:6px 0">Biggest change: you spent ${Math.round(Math.abs(mv.r)*100)}% ${mv.r>0?"more":"less"} on ${mv.x.name} than by this date last month.</div>`:"")+c.cats.map(x=>[x,sum(pl.filter(e=>e.cat===x.name))]).filter(a=>a[0].spent||a[1]).map(([x,p])=>`<div class="item"><span>${x.icon} ${x.name}</span><span class="amt ${x.spent>p?"bad":"good"}">${money(x.spent)} vs ${money(p)} ${x.spent>p?"▲":x.spent<p?"▼":""}${p?" "+Math.abs(Math.round((x.spent-p)/p*100))+"%":""}</span></div>`).join("")}
 function report(c){if(!c.spent)return'<p class="mute">Add expenses to see your report card.</p>';const t=c.cats[0],sv=c.left+c.p.save,g=c.score>=85?"A":c.score>=70?"B":c.score>=55?"C":"D";return`<div class="row" style="gap:18px;flex-wrap:nowrap"><div class="big">${g}</div><div><div>Score <b>${c.score}/100</b></div><div>Top category <b>${t.icon} ${t.name}</b> (${money(t.spent)})</div><div>Saved so far (plan plus unspent) <b class="${sv<0?"bad":"good"}">${money(sv)}</b></div></div></div>`}
-async function predict(c){const hist=Object.entries(monthly()).sort().map(([month,total])=>({month,total}));let f,how;try{const r=await fetch(api("/api/predict"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({history:hist,current:c.month,day:c.day,dim:c.dim})});if(!r.ok)throw 0;const j=await r.json();f=j.forecast;how="Python ("+j.method+")"}catch(e){const p=hist.filter(h=>h.month<c.month).slice(-3).map(h=>h.total);f=p.length?p.reduce((a,b)=>a+b,0)/p.length:c.projected;how="a simple browser average (run server.py for the Python forecast)"}const o=$("#pred");if(o)o.innerHTML=`<div class="big" style="font-size:34px">${money(f)}</div><div class="mute">Expected spending next month, using ${how}. It is only an estimate.</div>`}
+async function predict(c){const hist=Object.entries(monthly()).sort().map(([month,total])=>({month,total:month===c.month?c.projected:total}));let f,how;try{const r=await fetch(api("/api/predict"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({history:hist,current:c.month,day:c.dim,dim:c.dim})});if(!r.ok)throw 0;const j=await r.json();f=j.forecast;how="Python ("+j.method+")"}catch(e){const p=hist.filter(h=>h.month<c.month).slice(-3).map(h=>h.total);f=p.length?p.reduce((a,b)=>a+b,0)/p.length:c.projected;how="a simple browser average (the Python forecast works on the deployed site)"}const o=$("#pred");if(o)o.innerHTML=`<div class="big" style="font-size:34px">${money(f)}</div><div class="mute">Expected spending next month, using ${how}. It is only an estimate.</div>`}
 function nsStat(c){const n=state.ns;if(!n)return"";return state.expenses.some(e=>e.date===n.date&&!e.auto)?"failed":n.date>c.today?"waiting":n.date===c.today?"live":"won"}
 function challenge(c){const s=nsStat(c),d=state.ns&&state.ns.date,msg={"":"Pick a day to spend nothing at all and earn a badge.",waiting:"Your no-spend day is "+d+". Stay strong!",live:"Today is your no-spend day. Spend nothing and check back tomorrow for your badge.",failed:"You logged an expense on "+d+". Pick another day and try again.",won:"You did it! Badge earned for "+d+"."}[s];return`<div class="card stack"><h2>No-spend challenge</h2><div class="tip">${msg}</div><div class="row" style="flex-wrap:nowrap"><input id="nsD" type="date" min="${c.today}" value="${c.today}" aria-label="No-spend day"><button class="main" id="nsBtn">Start</button></div></div>`}
+const fmtD=s=>new Date(s+"T00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"});
+const dd=(a,b)=>Math.round((new Date(b+"T00:00")-new Date(a+"T00:00"))/864e5);
+function nw(c){
+if(!c.spent)return'<p class="mute">Add expenses to see your split.</p>';
+const w=Math.round(c.wants/c.spent*100),n=100-w;
+return`<div class="split" role="img" aria-label="${n}% needs, ${w}% wants"><i style="width:${n}%;background:var(--good)"></i><i style="width:${w}%;background:var(--gold)"></i></div>
+<div class="item"><span><span class="dot" style="background:var(--good)"></span>Needs</span><b>${money(c.spent-c.wants)} · ${n}%</b></div>
+<div class="item"><span><span class="dot" style="background:var(--gold)"></span>Wants</span><b>${money(c.wants)} · ${w}%</b></div>
+<div class="mute" style="margin-top:8px">${w>40?"Wants are above 40% of your spending. Try skipping one or two this week.":w>33?"Wants are a little above a third of your spending. Easy to trim.":"Good balance. Most of your money goes on things you need."}</div>`}
+function heat(c){
+if(state.expenses.length<3)return'<p class="mute">Add a few more expenses to see which days you spend most.</p>';
+const tot=Array(7).fill(0),cnt=Array(7).fill(0),first=state.expenses.map(e=>e.date).sort()[0];
+for(let d=new Date(first+"T00:00"),end=new Date(c.today+"T00:00");d<=end;d.setDate(d.getDate()+1))cnt[d.getDay()]++;
+state.expenses.forEach(e=>{if(e.date<=c.today)tot[new Date(e.date+"T00:00").getDay()]+=e.amt});
+const avg=tot.map((t,i)=>cnt[i]?t/cnt[i]:0),mx=Math.max(...avg,1),names=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],order=[1,2,3,4,5,6,0],top=order.reduce((a,b)=>avg[b]>avg[a]?b:a);
+return`<div class="heat">${order.map(i=>`<div style="background:color-mix(in srgb,var(--bad) ${Math.round(avg[i]/mx*75)+5}%,transparent)" title="${names[i]}: ${money(avg[i])} a day on average">${names[i]}<b>${money(avg[i])}</b></div>`).join("")}</div>
+<div class="mute" style="margin-top:10px">Average spent per day of the week. Darker means you spend more. ${names[top]} is your priciest day.</div>`}
+function goalEst(c){
+const p=c.p;if(!p.goalAmt||state.jar>=p.goalAmt)return"";
+const need=p.goalAmt-state.jar;let h="";
+if(p.goalDate){const days=dd(c.today,p.goalDate);h+=days>0?`<div class="tip">To get it by ${fmtD(p.goalDate)}, set aside about <b>${money(need*7/days)} a week</b> (${days} days to go).</div>`:'<div class="tip bad">The date you picked has passed. Choose a new one in Edit budget.</div>'}
+if(p.save>0){const wk=p.save*12/52,d=new Date(c.today+"T00:00");d.setDate(d.getDate()+Math.ceil(need/wk*7));h+=`<div class="tip">Saving your planned ${money(p.save)} a month, you will get there around <b>${d.toLocaleDateString("en-IN",{month:"long",year:"numeric"})}</b>.</div>`}
+else if(!p.goalDate)h+='<div class="mute">Add a monthly saving or a target date in Edit budget to see when you will reach it.</div>';
+return h}
+function semInfo(c){
+const s=state.sem;if(!s)return null;
+const tot=dd(s.start,s.end)+1,el=Math.min(tot,dd(s.start,c.today)+1);
+if(el<1)return{s,tot,state:"future"};
+const spent=sum(state.expenses.filter(e=>e.date>=s.start&&e.date<=s.end&&e.date<=c.today));
+const burn=spent/el,left=s.amt-spent,rem=tot-el,over=c.today>s.end;
+const daysLast=burn>0?Math.max(0,left/burn):Infinity;
+const out=!over&&rem>0&&daysLast<rem,run=new Date(c.today+"T00:00");
+if(out)run.setDate(run.getDate()+Math.floor(daysLast));
+return{s,tot,el,spent,burn,left,rem,over,out,runOut:run,early:out?rem-Math.floor(daysLast):0,expected:s.amt*el/tot,safe:rem>0?Math.max(0,left)/rem:0}}
+function semWarn(c){const i=semInfo(c);return i&&i.out?`<p class="tip bad">Heads up: at this pace your semester money runs out around ${fmtD(iso(i.runOut))}. See the Spending plan tab.</p>`:""}
+function semCard(c){
+const i=semInfo(c),s=state.sem;let h="<h2>Semester or exam-month budget</h2>";
+if(!s)h+='<div class="mute">Got one lump of money for a whole semester or an exam month? Enter it with the dates and I will warn you if it is running out early.</div>';
+else if(i.state==="future")h+=`<div class="tip">Your plan starts on ${fmtD(s.start)}.</div>`;
+else{
+h+=`<div class="row" style="justify-content:space-between"><span><b>${money(i.spent)}</b> of ${money(s.amt)} spent</span><span class="mute">Day ${Math.min(i.el,i.tot)} of ${i.tot}</span></div>
+<div style="position:relative">${bar(i.spent,s.amt,"var(--accent)")}<span style="position:absolute;left:${Math.min(100,i.expected/s.amt*100)}%;top:-3px;width:2px;height:15px;background:var(--ink)"></span></div>
+<div class="mute">The line marks where you should be by today (${money(i.expected)}).</div>`;
+h+=i.over?`<div class="tip">This period is over. You ${i.left>=0?"finished with "+money(i.left)+" left":"overspent by "+money(-i.left)}.</div>`
+:i.rem===0?`<div class="tip">Last day. ${money(Math.max(0,i.left))} left to spend.</div>`
+:i.out?`<div class="tip bad">At ${money(i.burn)} a day, your money runs out around <b>${fmtD(iso(i.runOut))}</b>, about ${i.early} days before the end. To make it last, keep to about <b>${money(i.safe)} a day</b>.</div>`
+:`<div class="tip good">On track. You can spend about <b>${money(i.safe)} a day</b> for the remaining ${i.rem} days.</div>`}
+h+=`<div class="two"><label>Total money for this period (₹)<input id="semAmt" type="number" min="1" value="${s?s.amt:""}"></label><label>Starts<input id="semS" type="date" value="${s?s.start:c.today}"></label></div>
+<div class="two"><label>Ends<input id="semE" type="date" value="${s?s.end:""}"></label><div class="row" style="align-items:end"><button class="main" id="semBtn">${s?"Update":"Start plan"}</button>${s?'<button id="semX">Remove</button>':""}</div></div>`;
+return h}
+function wkCard(){
+return`<div class="card stack"><h2>Weekly email summary</h2>${auth.token?`<div class="mute">Every Monday morning we email you: "You spent ₹X this week, ₹Y under your limit". Sent to ${esc(auth.user||"your account email")}.</div><div class="two"><label>Weekly email<select id="wkOn"><option value="1" ${state.weekly.on?"selected":""}>On</option><option value="0" ${state.weekly.on?"":"selected"}>Off</option></select></label><div class="row" style="align-items:end"><button class="main" id="wkBtn">Save</button></div></div>`:'<div class="mute">Log in (below) to get a short summary by email every Monday.</div>'}</div>`}
+function pdfReport(c){
+const g=c.score>=85?"A":c.score>=70?"B":c.score>=55?"C":"D",sv=c.left+c.p.save,w=c.spent?Math.round(c.wants/c.spent*100):0;
+const pk=iso(new Date(c.t.getFullYear(),c.t.getMonth()-1,1)).slice(0,7),prev=sum(state.expenses.filter(e=>e.date.startsWith(pk)&&+e.date.slice(8)<=c.day));
+$("#printRep").innerHTML=`<h1>Budget Buddy report</h1>
+<div>${c.p.name?esc(c.p.name)+" · ":""}${c.t.toLocaleDateString("en-IN",{month:"long",year:"numeric"})}, up to day ${c.day}</div>
+<h2>Summary</h2><table>
+<tr><td>Money score</td><td>${c.score}/100 (grade ${g})</td></tr>
+<tr><td>Spending money this month</td><td>${money(c.spendable)}</td></tr>
+<tr><td>Spent so far</td><td>${money(c.spent)}</td></tr>
+<tr><td>Left to spend</td><td>${money(c.left)}</td></tr>
+<tr><td>Saved so far (plan plus unspent)</td><td>${money(sv)}</td></tr>
+<tr><td>Needs / wants</td><td>${100-w}% / ${w}%</td></tr>
+${prev?`<tr><td>Spent by this date last month</td><td>${money(prev)}</td></tr>`:""}</table>
+<h2>Where the money went</h2><table><tr><th>Category</th><th>Share</th><th>Spent of cap</th></tr>
+${c.cats.filter(x=>x.spent).map(x=>`<tr><td>${esc(x.name)}</td><td>${Math.round(x.spent/c.spent*100)}%</td><td>${money(x.spent)} of ${money(x.cap)}</td></tr>`).join("")}</table>
+${c.p.goalAmt?`<h2>Savings goal</h2><div>${esc(c.p.goal||"Savings jar")}: ${money(state.jar)} of ${money(c.p.goalAmt)}</div>`:""}
+<p style="font-size:12px;color:#555;margin-top:24px">Made with Budget Buddy on ${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"})}</p>`;
+window.print()}
 function bindMore(c){
 const on=(s,f)=>{const e=$(s);if(e)e.onclick=f};
+on("#pdfBtn",()=>pdfReport(c));
+on("#semBtn",()=>{const amt=+$("#semAmt").value,a=$("#semS").value,b=$("#semE").value;if(!(amt>0)||!a||!b)return toast("Enter the amount and both dates");if(b<a)return toast("The end date must be after the start date");state.sem={amt,start:a,end:b};save();render();toast("Plan saved")});
+on("#semX",()=>{state.sem=null;save();render()});
+on("#wkBtn",()=>{state.weekly={on:$("#wkOn").value==="1"};save();toast(state.weekly.on?"Weekly email is on":"Weekly email is off")});
 document.querySelectorAll("[data-cap]").forEach(i=>i.onchange=()=>{const v=+i.value;if(v>0)state.caps[i.dataset.cap]=v;else delete state.caps[i.dataset.cap];save();render()});
 [["#fq",v=>fq=v],["#fc",v=>fc=v],["#fd",v=>fd=v]].forEach(([s,f])=>{const e=$(s);if(e)e.oninput=()=>{f(e.value);$("#hist").innerHTML=history();del()}});
 on("#fClr",()=>{fq=fc=fd="";render()});
@@ -340,7 +423,7 @@ bindAuth();
 on("#syncBtn",()=>syncNow().then(()=>toast("Synced")).catch(e=>toast(e.message)));
 on("#outBtn",logout);
 }
-setInterval(()=>{if(!state||demo||!state.rem.on||typeof Notification==="undefined"||Notification.permission!=="granted")return;const t=new Date(),d=iso(t);if(pad(t.getHours())+":"+pad(t.getMinutes())>=state.rem.time&&state.remDay!==d){state.remDay=d;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}if(!state.expenses.some(e=>e.date===d))new Notification("Budget Buddy",{body:"Have you logged today's spending?"})}},30000);
+setInterval(()=>{if(!state||demo||!state.rem.on||typeof Notification==="undefined"||Notification.permission!=="granted")return;const t=new Date(),d=iso(t);if(pad(t.getHours())+":"+pad(t.getMinutes())>=state.rem.time&&state.remDay!==d){state.remDay=d;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}if(!state.expenses.some(e=>e.date===d&&!e.auto))new Notification("Budget Buddy",{body:"Have you logged today's spending?"})}},30000);
 $("#outTop").onclick=logout;
 $("#themeBtn").onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;r.dataset.theme=d?"light":"dark"};
 $("#editBtn").onclick=()=>{editing=true;render()};
@@ -351,6 +434,7 @@ resetArmed=false;try{localStorage.removeItem(KEY)}catch(e){}state=null;tab="home
 };
 render();
 if(auth.token)syncNow().catch(()=>{});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&auth.token&&!demo&&!editing)syncNow().catch(()=>{})});
 </script>
 
 </body>
