@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{margin:0}[hidden]{display:none!important}</style>
 <title>Budget Buddy</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#6c3ef4">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
 <style>
 :root{--bg:#f3f1fb;--card:#ffffff;--ink:#1d1638;--mute:#665f85;--line:#ded9f0;--accent:#6c3ef4;--on:#ffffff;--gold:#f5a623;--good:#0d8a66;--bad:#d1365a;--soft:#ece7fd;--d:'Bricolage Grotesque',system-ui,sans-serif;--b:'DM Sans',system-ui,sans-serif}
@@ -435,6 +438,7 @@ resetArmed=false;try{localStorage.removeItem(KEY)}catch(e){}state=null;tab="home
 render();
 if(auth.token)syncNow().catch(()=>{});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&auth.token&&!demo&&!editing)syncNow().catch(()=>{})});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js");
 </script>
 
 </body>
